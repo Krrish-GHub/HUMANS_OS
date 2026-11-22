@@ -2,9 +2,10 @@
 """GTK smoke tests for H.U.M.A.N.S Setup. Run under Xvfb on Debian with GTK3 GIR."""
 import importlib.util
 import os
-from pathlib import Path
 import tempfile
 import time
+from pathlib import Path
+from types import SimpleNamespace
 
 import gi
 
@@ -35,6 +36,30 @@ def main():
         spec = importlib.util.spec_from_file_location("corpse_setup", source)
         app = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(app)
+
+        model_dir = Path(temp) / "model-volume" / "ollama" / "models"
+        model_dir.parent.mkdir(parents=True)
+        os.environ["OLLAMA_MODELS"] = str(model_dir)
+        free_model_disk_gb = {"value": 1.0}
+        measured_disk_paths = []
+
+        def fake_disk_usage(path):
+            path = Path(path)
+            measured_disk_paths.append(path)
+            available_gb = {
+                Path.home(): 100.0,
+                model_dir.parent: free_model_disk_gb["value"],
+            }.get(path)
+            assert available_gb is not None, f"Unexpected disk-space path: {path}"
+            return SimpleNamespace(free=int(available_gb * (1024 ** 3)))
+
+        app.shutil.disk_usage = fake_disk_usage
+        assert app.ollama_model_path() == model_dir
+        assert app.model_disk_gb() == 1.0
+        assert measured_disk_paths[-1] == model_dir.parent
+        configured_path = os.environ.pop("OLLAMA_MODELS")
+        assert app.ollama_model_path() == Path.home() / ".ollama" / "models"
+        os.environ["OLLAMA_MODELS"] = configured_path
 
         assert app.APP_NAME == "H.U.M.A.N.S Setup"
         assert app.THEMES[0] == "H.U.M.A.N.S Rose"
@@ -79,7 +104,6 @@ def main():
         original_which = app.shutil.which
         app.shutil.which = lambda name: None if name == "ollama" else original_which(name)
         app.system_memory_gb = lambda: 16.0
-        app.model_disk_gb = lambda: 100.0
         offline = app.Setup(settings_only=True)
         assert offline.theme_combo.get_active_id() == "H.U.M.A.N.S Rose"
         assert offline.model_combo.get_model().iter_n_children(None) == 3
@@ -96,6 +120,15 @@ def main():
         assert online.model_combo.get_active_id() == "qwen3:4b"
         assert online.theme_combo.get_active_id() == "H.U.M.A.N.S Rose"
         assert hasattr(online, "_theme_provider")
+        assert not online.install_button.get_sensitive()
+        assert str(model_dir) in online.compat_label.get_text()
+        online.install_model()
+        assert "Compatibility check failed" in online.status.get_text()
+        assert not log.exists() or not log.read_text(encoding="utf-8").strip()
+
+        # The home volume has ample space, but the configured Ollama volume gates the download.
+        free_model_disk_gb["value"] = 100.0
+        online.refresh_model()
         assert online.install_button.get_sensitive()
         initial_css = css_path.read_text(encoding="utf-8")
         assert "H.U.M.A.N.S theme preset: H.U.M.A.N.S Rose" in initial_css
@@ -108,7 +141,7 @@ def main():
             if log.exists() and "ollama_model" in app.load_config():
                 break
             time.sleep(0.02)
-        assert log.read_text(encoding="utf-8").strip() == "pull qwen3:4b"
+        assert log.read_text(encoding="utf-8").splitlines() == ["pull qwen3:4b"]
         assert app.load_config()["ollama_model"] == "qwen3:4b"
 
         # An under-RAM profile must not offer installation.
@@ -135,7 +168,7 @@ def main():
         first_run.hide()
         offline.hide()
         online.hide()
-        print("GTK setup smoke passed: information-first navigation, bounded setup scrolling, old-brand rose-theme migration, model profiles, disabled-runtime and low-RAM gates, explicit mock pull, and CSS preservation.")
+        print("GTK setup smoke passed: navigation, theme migration, configured Ollama-volume disk gating, disabled-runtime and low-RAM checks, one explicit mock pull, and CSS preservation.")
 
 
 if __name__ == "__main__":

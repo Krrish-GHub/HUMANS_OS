@@ -11,7 +11,9 @@ ast.parse(source, filename=str(script))
 for text in (
     '"qwen3:4b"', '"qwen2.5-coder:3b"', '"qwen2.5-coder:7b"',
     'subprocess.Popen(["ollama", "pull", tag]',
-    'shutil.disk_usage(Path.home())', 'system_memory_gb()',
+    'os.environ.get("OLLAMA_MODELS")',
+    'Path.home() / ".ollama" / "models"',
+    'shutil.disk_usage(path)', 'system_memory_gb()',
     '"Material-inspired"', '"macOS-inspired"',
     '"Choose existing GGUF"', 'Google OAuth client',
     'CORPSE OS PRESET BEGIN',  # removed when migrating the old user CSS block

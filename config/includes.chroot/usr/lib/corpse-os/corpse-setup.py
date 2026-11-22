@@ -118,10 +118,25 @@ def system_memory_gb():
     return 0.0
 
 
+def ollama_model_path():
+    configured = os.environ.get("OLLAMA_MODELS")
+    if configured:
+        return Path(configured).expanduser()
+    return Path.home() / ".ollama" / "models"
+
+
 def model_disk_gb():
     try:
-        return shutil.disk_usage(Path.home()).free / (1024 ** 3)
-    except OSError:
+        path = ollama_model_path()
+        while not path.exists():
+            parent = path.parent
+            if parent == path:
+                return 0.0
+            path = parent
+        if not path.is_dir():
+            return 0.0
+        return shutil.disk_usage(path).free / (1024 ** 3)
+    except (OSError, RuntimeError):
         return 0.0
 
 
@@ -361,7 +376,8 @@ class Setup(Gtk.Window):
         available_ram = system_memory_gb()
         free_disk = model_disk_gb()
         runtime = shutil.which("ollama") is not None
-        notes = [f"Detected RAM: {available_ram:.1f} GB; free home-folder disk: {free_disk:.1f} GB. This is only a rough preflight: Ollama may store models on a different service volume, so verify that destination too."]
+        model_path = ollama_model_path()
+        notes = [f"Detected RAM: {available_ram:.1f} GB; estimated free disk at {model_path}: {free_disk:.1f} GB. This uses this app's OLLAMA_MODELS or the current user's default; a separately configured Ollama service may use another path."]
         machine = os.uname().machine
         notes.append(f"Architecture: {machine}; CPU/GPU throughput is not benchmarked (CPU-only inference may be slow).")
         architecture_ok = machine in ("x86_64", "aarch64", "arm64")
