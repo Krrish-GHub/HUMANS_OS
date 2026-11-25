@@ -55,6 +55,31 @@ class AgentTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             agent.save_config("gemini-flash; rm -rf /")
 
+    def test_configure_invalid_key_keeps_existing_model(self):
+        agent.save_config("gemini-old")
+        with mock.patch.object(agent.getpass, "getpass", return_value=""), \
+             mock.patch.object(agent, "_secret_tool") as secret_tool:
+            with self.assertRaisesRegex(ValueError, "non-empty, single-line"):
+                agent.configure("gemini-new")
+        self.assertEqual(agent.load_config()["model"], "gemini-old")
+        secret_tool.assert_not_called()
+
+    def test_configure_keyring_failure_keeps_existing_model(self):
+        agent.save_config("gemini-old")
+        with mock.patch.object(agent.getpass, "getpass", return_value="test-key"), \
+             mock.patch.object(agent, "_secret_tool", side_effect=RuntimeError("keyring unavailable")):
+            with self.assertRaisesRegex(RuntimeError, "keyring unavailable"):
+                agent.configure("gemini-new")
+        self.assertEqual(agent.load_config()["model"], "gemini-old")
+
+    def test_configure_rejects_model_before_prompting_for_key(self):
+        with mock.patch.object(agent.getpass, "getpass") as prompt, \
+             mock.patch.object(agent, "_secret_tool") as secret_tool:
+            with self.assertRaises(ValueError):
+                agent.configure("gemini-flash; invalid")
+        prompt.assert_not_called()
+        secret_tool.assert_not_called()
+
     @mock.patch.object(agent, "shutil_which", return_value="/usr/bin/nmcli")
     def test_wifi_status_is_fixed_read_only_call(self, _):
         calls = []

@@ -135,11 +135,13 @@ def _secret_tool(operation, key=None):
 
 def configure(model=None):
     chosen = model or DEFAULT_MODEL
-    save_config(chosen)
+    if not isinstance(chosen, str) or not MODEL_RE.fullmatch(chosen):
+        raise ValueError("Model name must contain only letters, digits, dot, underscore or hyphen.")
     key = getpass.getpass("Gemini API key (stored in the desktop keyring, not a file): ")
     if not key or "\n" in key or "\r" in key:
         raise ValueError("Enter a non-empty, single-line API key.")
     _secret_tool("store", key)
+    save_config(chosen)
     print(f"Gemini configured with model {chosen}; the key is stored in the desktop keyring.")
 
 
