@@ -202,8 +202,7 @@ def set_wifi_enabled(enabled, confirm, runner=subprocess.run):
         return {"enabled": enabled, "changed": False}
     requested = "enable" if enabled else "disable"
     approval = confirm(f"Gemini requested: {requested} Wi-Fi radio. Apply this change? [y/N] ")
-    if isinstance(approval, str):
-        approval = approval.strip().lower() in {"y", "yes"}
+    approval = _explicit_yes(approval)
     if not approval:
         return {"enabled": current["enabled"], "changed": False, "approved": False}
     result = runner(["nmcli", "radio", "wifi", "on" if enabled else "off"],
@@ -287,8 +286,7 @@ def launch_application(app_id, confirm, runner=subprocess.run, search_roots=None
     if not shutil_which("gtk-launch"):
         raise RuntimeError("The desktop application launcher is unavailable on this system.")
     approval = confirm(f"Gemini requested: open {application['name']} ({app_id}). Apply this action? [y/N] ")
-    if isinstance(approval, str):
-        approval = approval.strip().lower() in {"y", "yes"}
+    approval = _explicit_yes(approval)
     if not approval:
         return {"application": application["name"], "desktop_id": app_id, "launched": False, "approved": False}
     try:
@@ -310,8 +308,7 @@ def youtube_search_public(query, confirm, runner=subprocess.run):
         raise RuntimeError("The default browser opener is unavailable on this system.")
     url = YOUTUBE_SEARCH_URL + "?" + urllib.parse.urlencode({"search_query": query})
     approval = confirm(f'Gemini requested: search public YouTube for "{query}" (sends these terms to YouTube). Continue? [y/N] ')
-    if isinstance(approval, str):
-        approval = approval.strip().lower() in {"y", "yes"}
+    approval = _explicit_yes(approval)
     if not approval:
         return {"query": query, "opened": False, "approved": False}
     try:
@@ -614,8 +611,7 @@ def fetch_recommendation_videos(ideas, confirm, opener=urllib.request.urlopen, w
     prompt = "This sends these search terms to YouTube to find public video titles and channels:\n" + "\n".join(
         f"- {query}" for query in queries) + "\nContinue? [y/N] "
     approval = confirm(prompt)
-    if isinstance(approval, str):
-        approval = approval.strip().lower() in {"y", "yes"}
+    approval = _explicit_yes(approval)
     if not approval:
         write("YouTube search declined; no search terms were sent.")
         return []
@@ -648,8 +644,7 @@ def youtube_open_video(video_id, confirm, runner=subprocess.run, title="selected
     url = YOUTUBE_WATCH_URL + "?" + urllib.parse.urlencode({"v": video_id})
     description = f"{title}" + (f" by {channel}" if channel else "")
     approval = confirm(f'Open this YouTube video? "{description}" (YouTube may record a view). Continue? [y/N] ')
-    if isinstance(approval, str):
-        approval = approval.strip().lower() in {"y", "yes"}
+    approval = _explicit_yes(approval)
     if not approval:
         return {"video_id": video_id, "opened": False, "approved": False}
     try:
@@ -719,10 +714,10 @@ def recommend_videos(confirm=input, read_input=input, write=print,
         return
 
     if not saved or basis != saved:
-        if confirm("Save this preference locally on this device for next time? [y/N] ").strip().lower() in {"y", "yes"}:
+        if _explicit_yes(confirm("Save this preference locally on this device for next time? [y/N] ")):
             save_recommendation_preference(basis)
 
-    if not confirm("This sends your mood/preferences to Google Gemini to create three video ideas. Continue? [y/N] ").strip().lower().startswith("y"):
+    if not _explicit_yes(confirm("This sends your mood/preferences to Google Gemini to create three video ideas. Continue? [y/N] ")):
         write("No recommendation request sent.")
         return
     ideas = generate_video_ideas(basis, settings["model"], key, opener=opener)
@@ -1050,6 +1045,13 @@ def gemini_request(model, api_key, prompt, context="", opener=urllib.request.url
     return parts
 
 
+def _explicit_yes(answer):
+    """Accept only an exact typed yes (True is for internal GUI consent callbacks)."""
+    if answer is True:
+        return True
+    return isinstance(answer, str) and answer.strip().casefold() in {"y", "yes"}
+
+
 def ask(prompt, confirm=input, runner=subprocess.run):
     settings = load_config()
     key = _secret_tool("lookup")
@@ -1066,7 +1068,7 @@ def ask(prompt, confirm=input, runner=subprocess.run):
     disclosure = "This sends your request to Google Gemini"
     if context.strip():
         disclosure += f" with your saved personal context ({len(context)} characters)"
-    if not confirm(disclosure + ". Continue? [y/N] ").strip().lower().startswith("y"):
+    if not _explicit_yes(confirm(disclosure + ". Continue? [y/N] ")):
         print("No request sent.")
         return
 

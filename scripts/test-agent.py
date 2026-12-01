@@ -80,6 +80,33 @@ class AgentTests(unittest.TestCase):
         prompt.assert_not_called()
         secret_tool.assert_not_called()
 
+    def test_ask_requires_exact_yes_before_sending_prompt_or_context(self):
+        agent.CONTEXT_FILE.parent.mkdir(parents=True, exist_ok=True)
+        agent.CONTEXT_FILE.write_text("private context", encoding="utf-8")
+        prompts = []
+        output = io.StringIO()
+        with mock.patch.object(agent, "load_config", return_value={"model": "gemini-test"}), \
+             mock.patch.object(agent, "_secret_tool", return_value="test-key"), \
+             mock.patch.object(agent, "gemini_request") as request:
+            with contextlib.redirect_stdout(output):
+                agent.ask("check this", confirm=lambda prompt: prompts.append(prompt) or "yesterday")
+        request.assert_not_called()
+        self.assertIn("Google Gemini", prompts[0])
+        self.assertIn("saved personal context", prompts[0])
+        self.assertIn("No request sent.", output.getvalue())
+
+    def test_recommendations_require_exact_yes_before_sending_preferences(self):
+        answers = iter(["no", "yesterday"])
+        output = []
+        with mock.patch.object(agent, "load_config", return_value={"model": "gemini-test"}), \
+             mock.patch.object(agent, "_secret_tool", return_value="test-key"), \
+             mock.patch.object(agent, "generate_video_ideas") as generate:
+            agent.recommend_videos(confirm=lambda _prompt: next(answers),
+                                   read_input=lambda _prompt: "learn Spanish",
+                                   write=output.append)
+        generate.assert_not_called()
+        self.assertIn("No recommendation request sent.", output[-1])
+
     @mock.patch.object(agent, "shutil_which", return_value="/usr/bin/nmcli")
     def test_wifi_status_is_fixed_read_only_call(self, _):
         calls = []
@@ -256,6 +283,28 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(calls, [["gtk-launch", "org.example.Editor.desktop"]])
         self.assertEqual(len(prompts), 1)
         self.assertIn("Text Editor (org.example.Editor.desktop)", prompts[0])
+
+    @mock.patch.object(agent, "shutil_which", return_value="/usr/bin/gtk-launch")
+    def test_application_launch_and_video_open_reject_non_exact_yes(self, _):
+        apps = self.root / "apps"
+        apps.mkdir()
+        (apps / "org.example.Editor.desktop").write_text(
+            "[Desktop Entry]\nType=Application\nName=Text Editor\n", encoding="utf-8")
+        runner = mock.Mock(return_value=Completed())
+        result = agent.launch_application("org.example.Editor.desktop",
+                                          confirm=lambda prompt: "yesterday",
+                                          runner=runner, search_roots=[apps])
+        self.assertEqual(result, {"application": "Text Editor",
+                                  "desktop_id": "org.example.Editor.desktop",
+                                  "launched": False, "approved": False})
+        runner.assert_not_called()
+        with mock.patch.object(agent, "shutil_which", return_value="/usr/bin/xdg-open"):
+            runner2 = mock.Mock(return_value=Completed())
+            opened = agent.youtube_open_video("dQw4w9WgXcQ",
+                                              confirm=lambda prompt: "yesterday",
+                                              runner=runner2)
+        self.assertEqual(opened, {"video_id": "dQw4w9WgXcQ", "opened": False, "approved": False})
+        runner2.assert_not_called()
 
     @mock.patch.object(agent, "shutil_which", return_value="/usr/bin/gtk-launch")
     def test_declined_or_unlisted_application_does_not_launch(self, _):
